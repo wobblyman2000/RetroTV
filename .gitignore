@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.tmp
+channels.json
+duration_cache.json
+mpv_remote.lua

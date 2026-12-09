@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RetroTV — Simple Personal TV</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Top Control Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">📺</span>
+      <div>
+        <h1>RetroTV</h1>
+        <span class="brand-sub">Point at a folder. Watch live TV.</span>
+      </div>
+    </div>
+
+    <div class="player-bar">
+      <div class="now-watching-pill" id="player-status-pill">
+        <span class="status-dot" id="player-status-dot"></span>
+        <span id="player-status-text">TV Off</span>
+      </div>
+
+      <div class="remote-buttons">
+        <button class="btn btn-primary" id="btn-power" title="Start or Stop TV Window">▶ Start TV</button>
+        <button class="btn btn-ghost" id="btn-ch-prev" title="Previous Channel">Ch −</button>
+        <button class="btn btn-ghost" id="btn-ch-next" title="Next Channel">Ch +</button>
+        <button class="btn btn-ghost" id="btn-vol-down" title="Volume Down">🔉</button>
+        <button class="btn btn-ghost" id="btn-vol-up" title="Volume Up">🔊</button>
+        <button class="btn btn-ghost" id="btn-mute" title="Mute">🔇</button>
+        <button class="btn btn-ghost" id="btn-fullscreen" title="Toggle Fullscreen">⛶</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="layout">
+    <!-- Left Sidebar: Channels -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>Your Channels</h2>
+        <button class="btn btn-primary btn-sm" id="btn-new-channel">+ Add Channel</button>
+      </div>
+      <div class="channel-list" id="channel-list">
+        <div class="empty-hint">Loading channels...</div>
+      </div>
+    </aside>
+
+    <!-- Right Main Panel: Simple 3-Step Channel Setup + Live Guide -->
+    <section class="editor-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="editor-heading">Channel Setup</h2>
+            <p class="muted" id="editor-subheading">No symlinks, no catalogs, no expiring schedules. Just pick your media folder and watch.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary btn-sm hidden" id="btn-restart-ep1" title="Reset this channel so Episode 1 starts right now">
+              ⏮ Restart from Ep 1 Now
+            </button>
+            <button class="btn btn-danger btn-sm hidden" id="btn-delete-channel">Delete</button>
+          </div>
+        </div>
+
+        <form id="channel-form" class="form">
+          <!-- Step 1: Name & Number -->
+          <div class="step-row">
+            <div class="step-badge">1</div>
+            <div class="step-content two-col">
+              <div class="field">
+                <label for="input-ch-number">Channel Number</label>
+                <input type="number" id="input-ch-number" min="1" max="999" value="1" required />
+              </div>
+              <div class="field">
+                <label for="input-ch-name">Channel Name</label>
+                <input type="text" id="input-ch-name" placeholder="e.g. WOBTV, Classic Cartoons, Sci-Fi" required />
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2: Media Folders -->
+          <div class="step-row">
+            <div class="step-badge">2</div>
+            <div class="step-content">
+              <div class="field-header">
+                <label>Media Folder(s)</label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-add-folder">📁 Pick Media Folder</button>
+              </div>
+              <p class="field-hint">Pick any folder containing episodes or movies (subfolders like Season 1 / Season 2 are scanned automatically).</p>
+              <div class="folder-list" id="folder-list">
+                <div class="empty-hint">No folders added yet. Click "Pick Media Folder" above.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3: Playback Mode & Aspect -->
+          <div class="step-row">
+            <div class="step-badge">3</div>
+            <div class="step-content">
+              <label>How Should This Channel Play?</label>
+              <div class="mode-grid">
+                <label class="mode-card">
+                  <input type="radio" name="play-mode" value="sequential" checked />
+                  <div class="mode-body">
+                    <strong>▶ In Order (S01E01 → Finale)</strong>
+                    <span>Plays episodes in strict natural order across all seasons, then loops.</span>
+                  </div>
+                </label>
+
+                <label class="mode-card">
+                  <input type="radio" name="play-mode" value="shuffle" />
+                  <div class="mode-body">
+                    <strong>🔀 Shuffle 24/7</strong>
+                    <span>Mixes all videos randomly on a live continuous broadcast clock.</span>
+                  </div>
+                </label>
+
+                <label class="mode-card">
+                  <input type="radio" name="play-mode" value="interleave" />
+                  <div class="mode-body">
+                    <strong>📺 Alternate Shows</strong>
+                    <span>If you add 2+ folders, rotates 1 episode of each show in order.</span>
+                  </div>
+                </label>
+              </div>
+
+              <div class="aspect-row">
+                <label for="select-aspect">Screen Shape:</label>
+                <select id="select-aspect">
+                  <option value="auto">Auto (Original Video)</option>
+                  <option value="4:3">4:3 Retro TV</option>
+                  <option value="16:9">16:9 Widescreen</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Save & Watch -->
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-lg" id="btn-save-watch">
+              💾 Save &amp; Watch Now
+            </button>
+            <button type="button" class="btn btn-secondary btn-lg" id="btn-save-only">
+              Save Only
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Live On Now & Coming Up Next -->
+      <div class="card hidden" id="guide-card">
+        <div class="card-header">
+          <div>
+            <h3>📡 On Now &amp; Coming Up Next</h3>
+            <p class="muted" id="guide-meta"></p>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-watch-this">▶ Watch This Channel</button>
+        </div>
+        <div class="guide-list" id="guide-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Folder Picker Modal -->
+  <div class="modal-backdrop hidden" id="folder-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>📁 Pick a Media Folder</h3>
+        <button class="btn btn-ghost btn-sm" id="btn-close-modal">✕</button>
+      </div>
+
+      <div class="shortcuts-bar" id="shortcuts-bar"></div>
+
+      <div class="current-path-bar">
+        <button class="btn btn-ghost btn-sm" id="btn-folder-up">⬆ Up</button>
+        <code id="browser-current-path">/run/media/dave</code>
+        <span class="video-pill" id="browser-video-count">0 videos</span>
+      </div>
+
+      <div class="browser-list" id="browser-list"></div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-modal">Cancel</button>
+        <button class="btn btn-primary" id="btn-select-current-folder">✓ Use This Folder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
