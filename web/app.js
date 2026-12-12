@@ -4,6 +4,7 @@ let isCreatingNew = false;
 let formFolders = [];
 let browserPath = "/run/media/dave/Media";
 let playerRunning = false;
+let pendingRestoreData = null;
 
 const el = (id) => document.getElementById(id);
 
@@ -379,6 +380,160 @@ function closeFolderModal() {
   el("folder-modal").classList.add("hidden");
 }
 
+/* ---------- Backup & Restore ---------- */
+
+async function backupChannels() {
+  if (!channels.length) {
+    showToast("No channels to back up yet.", true);
+    return;
+  }
+  try {
+    const res = await fetch("/api/channels/backup");
+    if (!res.ok) {
+      throw new Error(`Backup failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="([^"]+)"/);
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = match ? match[1] : `retrotv-channels-${today}.json`;
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    showToast(`Backed up ${channels.length} channel(s) to ${filename}`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function openRestoreModal() {
+  pendingRestoreData = null;
+  el("input-restore-file").value = "";
+  el("restore-error").classList.add("hidden");
+  el("restore-error").textContent = "";
+  el("restore-preview").classList.add("hidden");
+  el("restore-channel-list").innerHTML = "";
+  el("btn-confirm-restore").disabled = true;
+
+  const replaceRadio = document.querySelector(`input[name="restore-mode"][value="replace"]`);
+  if (replaceRadio) replaceRadio.checked = true;
+
+  el("restore-modal").classList.remove("hidden");
+}
+
+function closeRestoreModal() {
+  el("restore-modal").classList.add("hidden");
+  pendingRestoreData = null;
+}
+
+function showRestoreError(msg) {
+  pendingRestoreData = null;
+  el("restore-preview").classList.add("hidden");
+  el("btn-confirm-restore").disabled = true;
+  el("restore-error").textContent = msg;
+  el("restore-error").classList.remove("hidden");
+}
+
+async function handleBackupFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && Array.isArray(parsed.channels)
+      ? parsed.channels
+      : null;
+
+    if (!list) {
+      showRestoreError("This file doesn't look like a RetroTV channels backup.");
+      return;
+    }
+
+    const valid = list.filter(
+      (c) => c && typeof c === "object" && Array.isArray(c.folders) && c.folders.some((f) => String(f).trim())
+    );
+    if (!valid.length) {
+      showRestoreError("No valid channels were found in this backup file.");
+      return;
+    }
+
+    pendingRestoreData = parsed;
+    el("restore-error").classList.add("hidden");
+
+    const exportedAt = parsed && parsed.exported_at ? ` • Saved ${parsed.exported_at.replace("T", " ")}` : "";
+    el("restore-summary").textContent = `${file.name} • ${valid.length} channel${valid.length === 1 ? "" : "s"}${exportedAt}`;
+
+    const previewList = el("restore-channel-list");
+    previewList.innerHTML = "";
+    valid
+      .slice()
+      .sort((a, b) => (Number(a.number) || 999) - (Number(b.number) || 999))
+      .forEach((ch, idx) => {
+        const chNum = String(Number(ch.number) || idx + 1).padStart(2, "0");
+        const folderCount = ch.folders.filter((f) => String(f).trim()).length;
+        const row = document.createElement("div");
+        row.className = "restore-ch-row";
+        row.innerHTML = `
+          <span class="ch-badge">CH ${chNum}</span>
+          <span class="restore-ch-name">${escapeHtml(ch.name || `Channel ${chNum}`)}</span>
+          <span class="restore-ch-folders">${folderCount} folder${folderCount === 1 ? "" : "s"}</span>
+        `;
+        previewList.appendChild(row);
+      });
+
+    el("restore-preview").classList.remove("hidden");
+    el("btn-confirm-restore").disabled = false;
+  } catch (err) {
+    showRestoreError(`Could not read backup file: ${err.message}`);
+  }
+}
+
+async function confirmRestore() {
+  if (!pendingRestoreData) return;
+  const mode = document.querySelector(`input[name="restore-mode"]:checked`)?.value || "replace";
+  const btn = el("btn-confirm-restore");
+  const origText = btn.textContent;
+  btn.textContent = "⏳ Restoring...";
+  btn.disabled = true;
+
+  try {
+    const res = await api("/api/channels/restore", {
+      method: "POST",
+      body: JSON.stringify({ backup: pendingRestoreData, mode }),
+    });
+
+    closeRestoreModal();
+    isCreatingNew = false;
+    selectedChannelId = null;
+    await loadChannels(false);
+    await pollPlayerStatus();
+
+    let msg =
+      mode === "merge"
+        ? `Added ${res.restored_count} channel(s)` +
+          (res.skipped_count ? ` (${res.skipped_count} duplicate(s) skipped)` : "")
+        : `Restored ${res.restored_count} channel(s)!`;
+
+    if (res.missing_folder_channels > 0) {
+      msg += ` — ${res.missing_folder_channels} channel(s) have folder paths not currently found on disk.`;
+    }
+    showToast(msg);
+  } catch (err) {
+    showRestoreError(err.message);
+  } finally {
+    btn.textContent = origText;
+    if (pendingRestoreData) btn.disabled = false;
+  }
+}
+
 function escapeHtml(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -390,6 +545,32 @@ function escapeHtml(str) {
 /* ---------- Event Listeners ---------- */
 
 el("btn-new-channel").addEventListener("click", startNewChannelForm);
+el("btn-backup-channels").addEventListener("click", backupChannels);
+el("btn-restore-channels").addEventListener("click", openRestoreModal);
+el("btn-close-restore-modal").addEventListener("click", closeRestoreModal);
+el("btn-cancel-restore-modal").addEventListener("click", closeRestoreModal);
+el("btn-pick-backup-file").addEventListener("click", () => el("input-restore-file").click());
+el("input-restore-file").addEventListener("change", (e) => {
+  if (e.target.files && e.target.files[0]) {
+    handleBackupFile(e.target.files[0]);
+  }
+});
+el("btn-confirm-restore").addEventListener("click", confirmRestore);
+
+const dropzone = el("restore-dropzone");
+dropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropzone.classList.add("dragover");
+});
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("dragover");
+  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+    handleBackupFile(e.dataTransfer.files[0]);
+  }
+});
+
 el("btn-add-folder").addEventListener("click", openFolderModal);
 el("btn-close-modal").addEventListener("click", closeFolderModal);
 el("btn-cancel-modal").addEventListener("click", closeFolderModal);

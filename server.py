@@ -10,6 +10,7 @@ import os
 import signal
 import socketserver
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -77,6 +78,20 @@ class RetroTVHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({"channels": enriched})
             return
 
+        if path == "/api/channels/backup":
+            payload = store.export_channels()
+            date_str = datetime.now().strftime("%Y-%m-%d")
+            filename = f"retrotv-channels-{date_str}.json"
+            body = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if path.startswith("/api/channels/") and path.endswith("/guide"):
             ch_id = path.split("/")[3]
             ch = store.get_channel(ch_id)
@@ -132,6 +147,26 @@ class RetroTVHandler(http.server.SimpleHTTPRequestHandler):
                 })
                 return
             self._send_json({"ok": True, "channel": {**ch, **live}})
+            return
+
+        if path == "/api/channels/restore":
+            if isinstance(data, dict) and "backup" in data:
+                backup_payload = data.get("backup")
+                mode = str(data.get("mode", "replace")).strip().lower()
+            else:
+                backup_payload = data
+                mode = "replace"
+
+            res = store.import_channels(backup_payload, mode=mode)
+            if not res.get("ok"):
+                self._send_json(res, 400)
+                return
+
+            # If currently tuned channel was removed by a replace restore, clear pointer
+            if player.current_channel_id and not store.get_channel(player.current_channel_id):
+                player.current_channel_id = None
+
+            self._send_json(res)
             return
 
         if path.startswith("/api/channels/") and path.endswith("/restart"):

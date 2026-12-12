@@ -46,6 +46,10 @@
       <div class="channel-list" id="channel-list">
         <div class="empty-hint">Loading channels...</div>
       </div>
+      <div class="sidebar-footer">
+        <button class="btn btn-secondary btn-sm" id="btn-backup-channels" title="Download a JSON backup of all your channels">⬇ Backup</button>
+        <button class="btn btn-secondary btn-sm" id="btn-restore-channels" title="Restore channels from a backup file">⬆ Restore</button>
+      </div>
     </aside>
 
     <!-- Right Main Panel: Simple 3-Step Channel Setup + Live Guide -->
@@ -184,6 +188,58 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" id="btn-cancel-modal">Cancel</button>
         <button class="btn btn-primary" id="btn-select-current-folder">✓ Use This Folder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Restore Channels Modal -->
+  <div class="modal-backdrop hidden" id="restore-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⬆ Restore Channels from Backup</h3>
+        <button class="btn btn-ghost btn-sm" id="btn-close-restore-modal">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <input type="file" id="input-restore-file" accept=".json,application/json" class="hidden" />
+        <div class="restore-dropzone" id="restore-dropzone">
+          <p class="restore-drop-title">Drop a RetroTV backup <code>.json</code> file here, or</p>
+          <button type="button" class="btn btn-secondary" id="btn-pick-backup-file">📂 Choose Backup File</button>
+          <p class="field-hint">Works with RetroTV backup files or a saved <code>channels.json</code>.</p>
+        </div>
+
+        <div class="restore-error hidden" id="restore-error"></div>
+
+        <div class="restore-preview hidden" id="restore-preview">
+          <div class="restore-summary" id="restore-summary"></div>
+          <div class="restore-channel-list" id="restore-channel-list"></div>
+
+          <div class="restore-mode-section">
+            <label>How should these channels be restored?</label>
+            <div class="mode-grid">
+              <label class="mode-card">
+                <input type="radio" name="restore-mode" value="replace" checked />
+                <div class="mode-body">
+                  <strong>🔄 Replace All Channels</strong>
+                  <span>Replaces your current lineup with this backup (auto-saves a safety copy first).</span>
+                </div>
+              </label>
+
+              <label class="mode-card">
+                <input type="radio" name="restore-mode" value="merge" />
+                <div class="mode-body">
+                  <strong>➕ Merge With Existing</strong>
+                  <span>Keeps your current channels and adds any new ones from the backup.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-restore-modal">Cancel</button>
+        <button class="btn btn-primary" id="btn-confirm-restore" disabled>✓ Restore Channels</button>
       </div>
     </div>
   </div>

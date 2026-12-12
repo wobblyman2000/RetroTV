@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 *.log
 *.tmp
+*.bak
 channels.json
 duration_cache.json
 mpv_remote.lua

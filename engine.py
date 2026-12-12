@@ -12,10 +12,12 @@ import json
 import os
 import random
 import re
+import shutil
 import socket
 import subprocess
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -282,6 +284,153 @@ class ChannelStore:
                     self._save()
                     return dict(c)
         return None
+
+    def export_channels(self) -> Dict[str, Any]:
+        """Return a versioned backup payload of all configured channels."""
+        with self._lock:
+            channels_copy = [
+                {
+                    "id": c.get("id"),
+                    "number": c.get("number"),
+                    "name": c.get("name"),
+                    "folders": list(c.get("folders", [])),
+                    "mode": c.get("mode", "sequential"),
+                    "epoch": c.get("epoch", time.time()),
+                    "aspect": c.get("aspect", "auto"),
+                }
+                for c in self._channels
+            ]
+        return {
+            "app": "RetroTV",
+            "version": 1,
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+            "channels": channels_copy,
+        }
+
+    def import_channels(self, raw_data: Any, mode: str = "replace") -> Dict[str, Any]:
+        """Validate and restore channels from a backup payload ('replace' or 'merge')."""
+        if mode not in ("replace", "merge"):
+            return {"ok": False, "error": f"Invalid restore mode: {mode}"}
+
+        if isinstance(raw_data, list):
+            raw_channels = raw_data
+        elif isinstance(raw_data, dict) and isinstance(raw_data.get("channels"), list):
+            raw_channels = raw_data["channels"]
+        else:
+            return {
+                "ok": False,
+                "error": "Invalid backup format: expected a RetroTV backup JSON with a 'channels' list.",
+            }
+
+        normalized: List[Dict[str, Any]] = []
+        seen_ids = set()
+        now = time.time()
+
+        for idx, item in enumerate(raw_channels):
+            if not isinstance(item, dict):
+                continue
+
+            raw_folders = item.get("folders", [])
+            if not isinstance(raw_folders, list):
+                continue
+            folders = [str(p).strip() for p in raw_folders if str(p).strip()]
+            if not folders:
+                continue
+
+            try:
+                number = int(item.get("number", idx + 1))
+                if number < 1:
+                    number = idx + 1
+            except (TypeError, ValueError):
+                number = idx + 1
+
+            name = str(item.get("name", f"Channel {number}")).strip() or f"Channel {number}"
+
+            play_mode = item.get("mode", "sequential")
+            if play_mode not in ("sequential", "shuffle", "interleave"):
+                play_mode = "sequential"
+
+            aspect = item.get("aspect", "auto")
+            if aspect not in ("auto", "4:3", "16:9"):
+                aspect = "auto"
+
+            try:
+                epoch = float(item.get("epoch", now))
+            except (TypeError, ValueError):
+                epoch = now
+
+            ch_id = str(item.get("id", "")).strip()
+            if not ch_id or ch_id in seen_ids:
+                ch_id = f"ch-{int(now * 1000)}-{idx + 1}"
+            seen_ids.add(ch_id)
+
+            normalized.append({
+                "id": ch_id,
+                "number": number,
+                "name": name,
+                "folders": folders,
+                "mode": play_mode,
+                "epoch": epoch,
+                "aspect": aspect,
+            })
+
+        if not normalized:
+            return {
+                "ok": False,
+                "error": "No valid channels found in the backup file.",
+            }
+
+        with self._lock:
+            # Save a safety copy of current channels.json before modifying
+            if self.channels_path.exists():
+                try:
+                    backup_copy = self.channels_path.with_suffix(".json.bak")
+                    shutil.copy2(self.channels_path, backup_copy)
+                except OSError:
+                    pass
+
+            if mode == "replace":
+                self._channels = normalized
+                restored_count = len(normalized)
+                skipped_count = 0
+                added_channels = normalized
+            else:
+                existing_ids = {c.get("id") for c in self._channels}
+                existing_sigs = {
+                    (int(c.get("number", -1)), str(c.get("name", "")).lower(), tuple(c.get("folders", [])))
+                    for c in self._channels
+                }
+                added_channels = []
+                skipped_count = 0
+                for ch in normalized:
+                    sig = (ch["number"], ch["name"].lower(), tuple(ch["folders"]))
+                    if ch["id"] in existing_ids or sig in existing_sigs:
+                        skipped_count += 1
+                        continue
+                    self._channels.append(ch)
+                    existing_ids.add(ch["id"])
+                    existing_sigs.add(sig)
+                    added_channels.append(ch)
+                restored_count = len(added_channels)
+
+            self._playlist_memo.clear()
+            self._save()
+            total_channels = len(self._channels)
+
+        missing_folder_channels = sum(
+            1
+            for ch in added_channels
+            if any(not os.path.isdir(folder) for folder in ch["folders"])
+        )
+
+        return {
+            "ok": True,
+            "mode": mode,
+            "restored_count": restored_count,
+            "skipped_count": skipped_count,
+            "total_channels": total_channels,
+            "missing_folder_channels": missing_folder_channels,
+        }
 
     def build_playlist(self, channel: Dict[str, Any], force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Build ordered list of {path, title, duration, show} for a channel."""
