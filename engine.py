@@ -265,6 +265,167 @@ class ChannelStore:
         result["total_duration"] = sum(item["duration"] for item in playlist)
         return result
 
+    def scan_quick_setup_folder(self, parent_folder: str) -> Dict[str, Any]:
+        """Scan immediate subdirectories of a parent folder for Quick Setup channel creation."""
+        target = str(parent_folder or "").strip()
+        if not target or not os.path.isdir(target):
+            return {"ok": False, "error": f"Folder not found: {target}"}
+
+        target = os.path.abspath(target)
+        try:
+            entries = sorted(os.listdir(target), key=natural_sort_key)
+        except PermissionError:
+            return {"ok": False, "error": f"Permission denied: {target}"}
+        except OSError as e:
+            return {"ok": False, "error": f"Could not read folder: {e}"}
+
+        with self._lock:
+            existing_single_folders = {
+                os.path.abspath(c["folders"][0])
+                for c in self._channels
+                if len(c.get("folders", [])) == 1 and str(c["folders"][0]).strip()
+            }
+
+        shows: List[Dict[str, Any]] = []
+        for entry in entries:
+            if entry.startswith("."):
+                continue
+            full_path = os.path.join(target, entry)
+            if not os.path.isdir(full_path):
+                continue
+
+            videos = scan_folder_videos(full_path)
+            subfolder_count = 0
+            try:
+                for sub_entry in os.listdir(full_path):
+                    if not sub_entry.startswith(".") and os.path.isdir(os.path.join(full_path, sub_entry)):
+                        subfolder_count += 1
+            except OSError:
+                pass
+
+            shows.append({
+                "name": entry,
+                "path": full_path,
+                "video_count": len(videos),
+                "subfolder_count": subfolder_count,
+                "already_exists": os.path.abspath(full_path) in existing_single_folders,
+            })
+
+        return {
+            "ok": True,
+            "parent_path": target,
+            "shows": shows,
+            "total_subdirs": len(shows),
+            "playable_subdirs": sum(1 for s in shows if s["video_count"] > 0),
+        }
+
+    def bulk_create_channels(
+        self,
+        items: List[Dict[str, Any]],
+        mode: str = "sequential",
+        aspect: str = "auto",
+        start_number: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Create multiple single-folder channels in one batch (Quick Setup)."""
+        if not isinstance(items, list) or not items:
+            return {"ok": False, "error": "Please select at least one subfolder to create channels."}
+
+        if mode not in ("sequential", "shuffle", "interleave"):
+            mode = "sequential"
+        if aspect not in ("auto", "4:3", "16:9"):
+            aspect = "auto"
+
+        now = time.time()
+        created: List[Dict[str, Any]] = []
+
+        with self._lock:
+            if self.channels_path.exists():
+                try:
+                    backup_copy = self.channels_path.with_suffix(".json.bak")
+                    shutil.copy2(self.channels_path, backup_copy)
+                except OSError:
+                    pass
+
+            used_numbers = {int(c.get("number", -1)) for c in self._channels}
+            existing_ids = {c.get("id") for c in self._channels}
+
+            try:
+                next_num = int(start_number) if start_number is not None else 1
+                if next_num < 1:
+                    next_num = 1
+            except (TypeError, ValueError):
+                next_num = 1
+
+            for idx, item in enumerate(items):
+                if not isinstance(item, dict):
+                    continue
+                folder = str(item.get("path") or item.get("folder") or "").strip()
+                if not folder or not os.path.isdir(folder):
+                    continue
+                folder = os.path.abspath(folder)
+                name = str(item.get("name") or Path(folder).name).strip() or Path(folder).name
+
+                chosen_num = None
+                if item.get("number") is not None:
+                    try:
+                        req_num = int(item.get("number"))
+                        if req_num >= 1 and req_num not in used_numbers:
+                            chosen_num = req_num
+                    except (TypeError, ValueError):
+                        pass
+
+                if chosen_num is None:
+                    while next_num in used_numbers:
+                        next_num += 1
+                    chosen_num = next_num
+                    next_num += 1
+
+                used_numbers.add(chosen_num)
+
+                base_id = f"ch-{int(now * 1000)}-{idx + 1}"
+                ch_id = base_id
+                suffix = 1
+                while ch_id in existing_ids:
+                    ch_id = f"{base_id}-{suffix}"
+                    suffix += 1
+                existing_ids.add(ch_id)
+
+                new_ch = {
+                    "id": ch_id,
+                    "number": chosen_num,
+                    "name": name,
+                    "folders": [folder],
+                    "mode": mode,
+                    "epoch": now,
+                    "aspect": aspect,
+                }
+                self._channels.append(new_ch)
+                self._playlist_memo.pop(ch_id, None)
+                created.append(dict(new_ch))
+
+            if not created:
+                return {"ok": False, "error": "No valid show folders were selected."}
+
+            self._save()
+
+        # Probe all uncached videos across all new channels in one parallel batch
+        all_video_paths: List[str] = []
+        for ch in created:
+            all_video_paths.extend(scan_folder_videos(ch["folders"][0]))
+        if all_video_paths:
+            self.cache.get_durations(all_video_paths)
+
+        for ch in created:
+            playlist = self.build_playlist(ch, force_refresh=True)
+            ch["video_count"] = len(playlist)
+            ch["total_duration"] = sum(item["duration"] for item in playlist)
+
+        return {
+            "ok": True,
+            "created_count": len(created),
+            "channels": created,
+        }
+
     def delete_channel(self, channel_id: str) -> bool:
         with self._lock:
             before = len(self._channels)
@@ -274,6 +435,85 @@ class ChannelStore:
                 self._save()
                 return True
         return False
+
+    def clean_missing_channels(self, dry_run: bool = False) -> Dict[str, Any]:
+        """Remove channels whose folders no longer exist on disk, and prune dead folders from multi-folder channels."""
+        removed_channels: List[Dict[str, Any]] = []
+        pruned_channels: List[Dict[str, Any]] = []
+        kept_channels: List[Dict[str, Any]] = []
+
+        with self._lock:
+            for c in self._channels:
+                folders = [str(f).strip() for f in c.get("folders", []) if str(f).strip()]
+                existing_folders = [f for f in folders if os.path.isdir(f)]
+                missing_folders = [f for f in folders if not os.path.isdir(f)]
+
+                if not existing_folders:
+                    removed_channels.append({
+                        "id": c.get("id"),
+                        "number": c.get("number"),
+                        "name": c.get("name"),
+                        "missing_folders": missing_folders,
+                    })
+                    continue
+
+                if missing_folders:
+                    pruned_channels.append({
+                        "id": c.get("id"),
+                        "number": c.get("number"),
+                        "name": c.get("name"),
+                        "missing_folders": missing_folders,
+                    })
+                    if not dry_run:
+                        c["folders"] = existing_folders
+                        self._playlist_memo.pop(c.get("id"), None)
+
+                kept_channels.append(c)
+
+            if not dry_run and (removed_channels or pruned_channels):
+                if self.channels_path.exists():
+                    try:
+                        backup_copy = self.channels_path.with_suffix(".json.bak")
+                        shutil.copy2(self.channels_path, backup_copy)
+                    except OSError:
+                        pass
+
+                for rc in removed_channels:
+                    self._playlist_memo.pop(rc.get("id"), None)
+                self._channels = kept_channels
+                self._save()
+
+            remaining_count = len(kept_channels)
+
+        return {
+            "ok": True,
+            "dry_run": dry_run,
+            "removed_count": len(removed_channels),
+            "removed_channels": removed_channels,
+            "pruned_count": len(pruned_channels),
+            "pruned_channels": pruned_channels,
+            "remaining_count": remaining_count,
+        }
+
+    def clear_all_channels(self) -> Dict[str, Any]:
+        """Clear every configured channel (Start Over), saving a .json.bak safety copy first."""
+        with self._lock:
+            cleared_count = len(self._channels)
+            if self.channels_path.exists() and cleared_count > 0:
+                try:
+                    backup_copy = self.channels_path.with_suffix(".json.bak")
+                    shutil.copy2(self.channels_path, backup_copy)
+                except OSError:
+                    pass
+
+            self._channels = []
+            self._playlist_memo.clear()
+            self._save()
+
+        return {
+            "ok": True,
+            "cleared_count": cleared_count,
+        }
 
     def restart_channel(self, channel_id: str) -> Optional[Dict[str, Any]]:
         """Reset epoch to right now so Season 1 Episode 1 starts immediately."""

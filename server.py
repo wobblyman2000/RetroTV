@@ -149,6 +149,43 @@ class RetroTVHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "channel": {**ch, **live}})
             return
 
+        if path == "/api/quick-setup/scan":
+            parent_path = data.get("path", "")
+            res = store.scan_quick_setup_folder(parent_path)
+            self._send_json(res, 200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/channels/quick-setup":
+            shows = data.get("shows", [])
+            mode = data.get("mode", "sequential")
+            aspect = data.get("aspect", "auto")
+            start_number = data.get("start_number")
+            res = store.bulk_create_channels(
+                shows,
+                mode=mode,
+                aspect=aspect,
+                start_number=start_number,
+            )
+            self._send_json(res, 200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/channels/clean-missing":
+            dry_run = bool(data.get("dry_run", False))
+            res = store.clean_missing_channels(dry_run=dry_run)
+            if not dry_run and player.current_channel_id and not store.get_channel(player.current_channel_id):
+                player.current_channel_id = None
+            self._send_json(res)
+            return
+
+        if path == "/api/channels/clear":
+            res = store.clear_all_channels()
+            if player.is_running():
+                player.stop()
+            else:
+                player.current_channel_id = None
+            self._send_json(res)
+            return
+
         if path == "/api/channels/restore":
             if isinstance(data, dict) and "backup" in data:
                 backup_payload = data.get("backup")

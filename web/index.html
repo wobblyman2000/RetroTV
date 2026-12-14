@@ -41,7 +41,10 @@
     <aside class="sidebar">
       <div class="sidebar-header">
         <h2>Your Channels</h2>
+      </div>
+      <div class="sidebar-actions">
         <button class="btn btn-primary btn-sm" id="btn-new-channel">+ Add Channel</button>
+        <button class="btn btn-secondary btn-sm" id="btn-quick-setup" title="Pick a parent folder to turn each subfolder into its own channel">⚡ Quick Setup</button>
       </div>
       <div class="channel-list" id="channel-list">
         <div class="empty-hint">Loading channels...</div>
@@ -49,6 +52,8 @@
       <div class="sidebar-footer">
         <button class="btn btn-secondary btn-sm" id="btn-backup-channels" title="Download a JSON backup of all your channels">⬇ Backup</button>
         <button class="btn btn-secondary btn-sm" id="btn-restore-channels" title="Restore channels from a backup file">⬆ Restore</button>
+        <button class="btn btn-secondary btn-sm" id="btn-clean-missing" title="Remove channels whose folders no longer exist on disk">🧹 Clean Missing</button>
+        <button class="btn btn-danger btn-sm" id="btn-clear-all" title="Clear all channels and start over">🗑 Start Over</button>
       </div>
     </aside>
 
@@ -167,11 +172,73 @@
     </section>
   </main>
 
+  <!-- Quick Setup Modal -->
+  <div class="modal-backdrop hidden" id="quick-setup-modal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3>⚡ Quick Setup — Subfolders to Channels</h3>
+        <button class="btn btn-ghost btn-sm" id="btn-close-qs-modal">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <p class="field-hint">
+          Pick a parent folder (such as <strong>TV Shows</strong> or <strong>Cartoons</strong>). Each immediate subfolder becomes its own channel, with all Season subfolders included automatically.
+        </p>
+
+        <div class="qs-parent-bar">
+          <code id="qs-parent-path" class="qs-parent-placeholder">No parent folder selected yet</code>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-qs-pick-folder">📁 Pick Parent Folder</button>
+        </div>
+
+        <div class="restore-error hidden" id="qs-error"></div>
+
+        <div class="qs-results hidden" id="qs-results">
+          <div class="qs-results-bar">
+            <span class="qs-summary" id="qs-summary"></span>
+            <div class="qs-select-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-qs-select-all">Select All</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-qs-select-none">Select None</button>
+            </div>
+          </div>
+
+          <div class="qs-show-list" id="qs-show-list"></div>
+
+          <div class="qs-settings">
+            <div class="field">
+              <label for="qs-start-number">Start at Channel #</label>
+              <input type="number" id="qs-start-number" min="1" max="999" value="1" />
+            </div>
+            <div class="field">
+              <label for="qs-mode">Playback Mode</label>
+              <select id="qs-mode">
+                <option value="sequential" selected>▶ In Order (S01E01 → Finale)</option>
+                <option value="shuffle">🔀 Shuffle 24/7</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="qs-aspect">Screen Shape</label>
+              <select id="qs-aspect">
+                <option value="auto" selected>Auto (Original Video)</option>
+                <option value="4:3">4:3 Retro TV</option>
+                <option value="16:9">16:9 Widescreen</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-qs-modal">Cancel</button>
+        <button class="btn btn-primary" id="btn-confirm-qs" disabled>⚡ Create Channels</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Folder Picker Modal -->
   <div class="modal-backdrop hidden" id="folder-modal">
     <div class="modal">
       <div class="modal-header">
-        <h3>📁 Pick a Media Folder</h3>
+        <h3 id="folder-modal-title">📁 Pick a Media Folder</h3>
         <button class="btn btn-ghost btn-sm" id="btn-close-modal">✕</button>
       </div>
 
