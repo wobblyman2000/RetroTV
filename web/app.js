@@ -2,12 +2,16 @@ let channels = [];
 let selectedChannelId = null;
 let isCreatingNew = false;
 let formFolders = [];
-let browserPath = "/run/media/dave/Media";
+let browserPath = "";
 let playerRunning = false;
+let currentPlayingChannelId = null;
 let pendingRestoreData = null;
-let folderPickerMode = "channel"; // "channel" | "quick-setup"
+let folderPickerMode = "channel"; // "channel" | "quick-setup" | "global-comm" | "channel-comm"
 let qsParentPath = null;
 let qsShows = [];
+let activeView = "channels"; // "channels" | "guide"
+let chCustomCommFolder = "";
+let globalCommFolder = "";
 
 const el = (id) => document.getElementById(id);
 
@@ -135,6 +139,11 @@ function selectChannel(chId) {
   el("input-ch-number").value = ch.number;
   el("input-ch-name").value = ch.name;
   el("select-aspect").value = ch.aspect || "auto";
+  el("select-subtitles").value = ch.subtitles || "auto";
+  el("select-commercials").value = ch.commercials || "global";
+  chCustomCommFolder = ch.commercials_folder || "";
+  el("ch-comm-count").value = String(ch.commercials_per_break || 1);
+  updateChannelCommUi();
 
   const radio = document.querySelector(`input[name="play-mode"][value="${ch.mode || "sequential"}"]`);
   if (radio) radio.checked = true;
@@ -161,6 +170,11 @@ function startNewChannelForm() {
   el("input-ch-number").value = nextNum;
   el("input-ch-name").value = "";
   el("select-aspect").value = "auto";
+  el("select-subtitles").value = "auto";
+  el("select-commercials").value = "global";
+  chCustomCommFolder = "";
+  el("ch-comm-count").value = "1";
+  updateChannelCommUi();
   const radio = document.querySelector(`input[name="play-mode"][value="sequential"]`);
   if (radio) radio.checked = true;
 
@@ -238,6 +252,9 @@ async function saveChannel(andWatch = false) {
   const name = el("input-ch-name").value.trim() || `Channel ${number}`;
   const mode = document.querySelector(`input[name="play-mode"]:checked`)?.value || "sequential";
   const aspect = el("select-aspect").value || "auto";
+  const subtitles = el("select-subtitles").value || "auto";
+  const commercials = el("select-commercials").value || "global";
+  const commercials_per_break = parseInt(el("ch-comm-count").value, 10) || 1;
 
   if (!formFolders.length) {
     showToast("Please pick at least one media folder first!", true);
@@ -259,6 +276,10 @@ async function saveChannel(andWatch = false) {
         folders: formFolders,
         mode,
         aspect,
+        subtitles,
+        commercials,
+        commercials_folder: commercials === "custom" ? chCustomCommFolder : "",
+        commercials_per_break,
       }),
     });
 
@@ -301,10 +322,13 @@ async function pollPlayerStatus() {
   try {
     const st = await api("/api/player/status");
     playerRunning = !!st.running;
+    currentPlayingChannelId = st.channel_id || null;
 
     const dot = el("player-status-dot");
     const txt = el("player-status-text");
     const powerBtn = el("btn-power");
+    const sleepBadge = el("sleep-badge");
+    const sleepSelect = el("select-sleep");
 
     if (playerRunning) {
       dot.classList.add("live");
@@ -324,6 +348,17 @@ async function pollPlayerStatus() {
       powerBtn.classList.remove("btn-danger");
       txt.textContent = "TV Off";
     }
+
+    const sleep = st.sleep_timer || { active: false, mode: "off", label: "Off" };
+    if (sleep.active) {
+      sleepBadge.textContent = `🌙 ${sleep.label}`;
+      sleepBadge.classList.remove("hidden");
+      sleepSelect.classList.add("active");
+    } else {
+      sleepBadge.classList.add("hidden");
+      sleepSelect.classList.remove("active");
+      if (sleepSelect.value !== "off") sleepSelect.value = "off";
+    }
   } catch {
     // Ignore transient poll errors
   }
@@ -336,6 +371,9 @@ async function openFolderModal(mode = "channel") {
   if (mode === "quick-setup") {
     el("folder-modal-title").textContent = "📁 Pick Parent Folder (e.g. TV Shows)";
     el("btn-select-current-folder").textContent = "✓ Scan Subfolders Here";
+  } else if (mode === "global-comm" || mode === "channel-comm") {
+    el("folder-modal-title").textContent = "📼 Pick Commercials / Bumpers Folder";
+    el("btn-select-current-folder").textContent = "✓ Use This Commercials Folder";
   } else {
     el("folder-modal-title").textContent = "📁 Pick a Media Folder";
     el("btn-select-current-folder").textContent = "✓ Use This Folder";
@@ -963,6 +1001,21 @@ el("btn-select-current-folder").addEventListener("click", () => {
     scanQuickSetupFolder(browserPath);
     return;
   }
+  if (folderPickerMode === "global-comm") {
+    globalCommFolder = browserPath;
+    updateGlobalCommUi();
+    if (el("setting-comm-count").value === "0") {
+      el("setting-comm-count").value = "1";
+    }
+    closeFolderModal();
+    return;
+  }
+  if (folderPickerMode === "channel-comm") {
+    chCustomCommFolder = browserPath;
+    updateChannelCommUi();
+    closeFolderModal();
+    return;
+  }
 
   if (!formFolders.includes(browserPath)) {
     formFolders.push(browserPath);
@@ -1058,10 +1111,279 @@ el("btn-fullscreen").addEventListener("click", () =>
   api("/api/player/fullscreen", { method: "POST" }).catch(() => {})
 );
 
+el("btn-ch-recall").addEventListener("click", async () => {
+  try {
+    await api("/api/player/recall", { method: "POST" });
+    await pollPlayerStatus();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+el("btn-subtitles").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/player/subtitles", { method: "POST" });
+    if (res.label) showToast(res.label);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+el("btn-audio").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/player/audio", { method: "POST" });
+    if (res.label) showToast(res.label);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+el("select-sleep").addEventListener("change", async (e) => {
+  const val = e.target.value;
+  try {
+    let payload = { minutes: 0, after_episode: false };
+    if (val === "after_episode") {
+      payload = { minutes: 0, after_episode: true };
+    } else if (val !== "off") {
+      payload = { minutes: parseInt(val, 10) || 0, after_episode: false };
+    }
+    const res = await api("/api/player/sleep", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const label = res.sleep_timer?.label || "Off";
+    showToast(`🌙 Sleep Timer: ${label}`);
+    await pollPlayerStatus();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+/* ---------- Channel Commercials Helper ---------- */
+
+function updateChannelCommUi() {
+  const mode = el("select-commercials").value;
+  const box = el("ch-custom-comm-box");
+  if (mode === "custom") {
+    box.classList.remove("hidden");
+  } else {
+    box.classList.add("hidden");
+  }
+  const pathEl = el("ch-comm-folder-path");
+  if (chCustomCommFolder) {
+    pathEl.textContent = chCustomCommFolder;
+    pathEl.classList.remove("qs-parent-placeholder");
+  } else {
+    pathEl.textContent = "No commercials folder selected";
+    pathEl.classList.add("qs-parent-placeholder");
+  }
+}
+
+el("select-commercials").addEventListener("change", updateChannelCommUi);
+el("btn-pick-ch-comm-folder").addEventListener("click", () => openFolderModal("channel-comm"));
+
+/* ---------- Navigation Tabs & TV Guide Grid ---------- */
+
+function switchView(view) {
+  activeView = view;
+  const chView = el("channels-view");
+  const guideView = el("guide-view");
+  el("tab-channels").classList.toggle("active", view === "channels");
+  el("tab-guide").classList.toggle("active", view === "guide");
+  if (view === "guide") {
+    chView.classList.add("hidden");
+    guideView.classList.remove("hidden");
+    loadEpgGrid();
+  } else {
+    guideView.classList.add("hidden");
+    chView.classList.remove("hidden");
+  }
+}
+
+async function loadEpgGrid() {
+  const container = el("epg-grid");
+  try {
+    const data = await api("/api/guide?hours=3");
+    const winStart = data.window_start;
+    const winEnd = data.window_end;
+    const totalSec = Math.max(1, winEnd - winStart);
+    const nowPct = Math.max(0, Math.min(100, ((data.now - winStart) / totalSec) * 100));
+
+    el("epg-meta").textContent = `Showing ${fmtTime(winStart)} – ${fmtTime(winEnd)} • Click any channel or show to watch now.`;
+
+    if (!data.channels || !data.channels.length) {
+      container.innerHTML = `<div class="empty-hint">No channels configured yet.</div>`;
+      return;
+    }
+
+    // Build 30-min time ticks
+    const ticks = [];
+    for (let t = winStart; t < winEnd; t += 1800) {
+      const leftPct = ((t - winStart) / totalSec) * 100;
+      ticks.push(`<div class="epg-time-tick" style="left:${leftPct.toFixed(3)}%">${fmtTime(t)}</div>`);
+    }
+
+    const rowsHtml = data.channels
+      .map((ch) => {
+        const chNum = String(ch.number).padStart(2, "0");
+        const isPlaying = ch.id === currentPlayingChannelId;
+        let trackInner = "";
+
+        if (!ch.has_media || !ch.programs.length) {
+          trackInner = `<div class="epg-block" style="left:0;width:100%"><span class="epg-block-title" style="color:var(--amber)">⚠ No playable media</span></div>`;
+        } else {
+          trackInner = ch.programs
+            .map((p) => {
+              const clampedStart = Math.max(winStart, p.start_time);
+              const clampedEnd = Math.min(winEnd, p.end_time);
+              if (clampedEnd <= clampedStart) return "";
+              const leftPct = ((clampedStart - winStart) / totalSec) * 100;
+              const widthPct = ((clampedEnd - clampedStart) / totalSec) * 100;
+              const timeStr = `${fmtTime(p.start_time)} – ${fmtTime(p.end_time)}`;
+              return `
+                <div class="epg-block ${p.is_now ? "is-now" : ""}"
+                     data-ch-id="${escapeHtml(ch.id)}"
+                     style="left:calc(${leftPct.toFixed(3)}% + 2px);width:calc(${widthPct.toFixed(3)}% - 4px);"
+                     title="${escapeHtml(p.title)} (${timeStr})">
+                  <span class="epg-block-title">${escapeHtml(p.title)}</span>
+                  <span class="epg-block-time">${timeStr}</span>
+                </div>
+              `;
+            })
+            .join("");
+        }
+
+        return `
+          <div class="epg-row">
+            <div class="epg-ch-cell ${isPlaying ? "playing" : ""}" data-ch-id="${escapeHtml(ch.id)}" title="Tune to CH ${chNum} ${escapeHtml(ch.name)}">
+              <span class="ch-badge">CH ${chNum}</span>
+              <span class="epg-ch-name">${escapeHtml(ch.name)}</span>
+            </div>
+            <div class="epg-track">
+              ${trackInner}
+              <div class="epg-now-line" style="left:${nowPct.toFixed(3)}%"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <div class="epg-table">
+        <div class="epg-header-row">
+          <div class="epg-corner">Channel</div>
+          <div class="epg-timeline-header">
+            ${ticks.join("")}
+            <div class="epg-now-line" style="left:${nowPct.toFixed(3)}%"></div>
+          </div>
+        </div>
+        ${rowsHtml}
+      </div>
+    `;
+
+    container.querySelectorAll("[data-ch-id]").forEach((node) => {
+      node.addEventListener("click", async () => {
+        const chId = node.getAttribute("data-ch-id");
+        if (chId) {
+          await watchChannel(chId);
+          loadEpgGrid();
+        }
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="empty-hint">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+el("tab-channels").addEventListener("click", () => switchView("channels"));
+el("tab-guide").addEventListener("click", () => switchView("guide"));
+el("btn-refresh-epg").addEventListener("click", loadEpgGrid);
+el("btn-show-osd-guide").addEventListener("click", async () => {
+  try {
+    await api("/api/player/guide-osd", { method: "POST" });
+    showToast("📺 TV Guide displayed on screen!");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+/* ---------- Settings Modal ---------- */
+
+function updateGlobalCommUi() {
+  const pathEl = el("setting-comm-folder");
+  if (globalCommFolder) {
+    pathEl.textContent = globalCommFolder;
+    pathEl.classList.remove("qs-parent-placeholder");
+  } else {
+    pathEl.textContent = "None (Commercials disabled)";
+    pathEl.classList.add("qs-parent-placeholder");
+  }
+}
+
+async function openSettingsModal() {
+  try {
+    const s = await api("/api/settings");
+    el("setting-normalize-audio").checked = s.normalize_audio !== false;
+    globalCommFolder = s.commercials_folder || "";
+    el("setting-comm-count").value = String(s.commercials_per_break || 0);
+    updateGlobalCommUi();
+    const remoteUrl = s.remote_url || `${window.location.origin}/remote`;
+    el("setting-remote-url").textContent = remoteUrl;
+    el("link-open-remote").href = remoteUrl;
+    el("settings-modal").classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function closeSettingsModal() {
+  el("settings-modal").classList.add("hidden");
+}
+
+async function saveSettings() {
+  try {
+    await api("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        normalize_audio: el("setting-normalize-audio").checked,
+        commercials_folder: globalCommFolder,
+        commercials_per_break: parseInt(el("setting-comm-count").value, 10) || 0,
+      }),
+    });
+    closeSettingsModal();
+    showToast("⚙ Settings saved!");
+    await loadChannels(true);
+    if (activeView === "guide") loadEpgGrid();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+el("btn-open-settings").addEventListener("click", openSettingsModal);
+el("btn-close-settings-modal").addEventListener("click", closeSettingsModal);
+el("btn-cancel-settings-modal").addEventListener("click", closeSettingsModal);
+el("btn-save-settings").addEventListener("click", saveSettings);
+el("btn-pick-global-comm").addEventListener("click", () => openFolderModal("global-comm"));
+el("btn-clear-global-comm").addEventListener("click", () => {
+  globalCommFolder = "";
+  el("setting-comm-count").value = "0";
+  updateGlobalCommUi();
+});
+el("btn-copy-remote-url").addEventListener("click", async () => {
+  const url = el("setting-remote-url").textContent;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("📋 Phone Remote URL copied!");
+  } catch {
+    showToast(url);
+  }
+});
+
 /* ---------- Init ---------- */
 loadChannels(false);
 pollPlayerStatus();
 setInterval(() => {
   pollPlayerStatus();
   loadChannels(true);
+  if (activeView === "guide") loadEpgGrid();
 }, 15000);

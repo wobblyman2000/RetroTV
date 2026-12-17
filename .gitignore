@@ -6,4 +6,5 @@ __pycache__/
 *.bak
 channels.json
 duration_cache.json
+settings.json
 mpv_remote.lua

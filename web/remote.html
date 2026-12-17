@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>RetroTV Remote</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1c2638;
+      --border: #2a3750;
+      --text: #eef2f8;
+      --muted: #8b9bb4;
+      --cyan: #00d8ff;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 14px 14px 32px;
+    }
+    .remote {
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .screen {
+      background: linear-gradient(180deg, #101827 0%, #152033 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .screen-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .screen-ch {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--cyan);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .screen-ep {
+      font-size: 0.86rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .prog-track {
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .prog-fill { height: 100%; background: var(--cyan); width: 0%; transition: width 0.5s; }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.07);
+      color: var(--muted);
+    }
+    .badge.amber { background: rgba(245, 158, 11, 0.18); color: var(--amber); }
+
+    .btn {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.92rem;
+      padding: 14px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      user-select: none;
+      transition: transform 0.08s, background 0.12s, border-color 0.12s;
+    }
+    .btn:active { transform: scale(0.95); background: #26354f; border-color: var(--cyan); }
+    .btn-power { background: rgba(34, 197, 94, 0.18); border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .btn-power.on { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .btn-cyan { background: rgba(0, 216, 255, 0.16); border-color: rgba(0, 216, 255, 0.45); color: var(--cyan); }
+    .btn-sub { font-size: 0.68rem; font-weight: 600; color: var(--muted); }
+
+    .row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .rocker-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .rocker-col { display: flex; flex-direction: column; gap: 10px; }
+    .rocker-big { flex: 1; font-size: 1.15rem; padding: 20px 10px; }
+
+    .keypad-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .digit-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9rem;
+      color: var(--cyan);
+      padding: 4px 6px;
+    }
+    .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .numpad .btn { padding: 13px 8px; font-size: 1.1rem; border-radius: 12px; }
+
+    .channels-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .channels-card h3 { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .ch-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+    .ch-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .ch-row.active { border-color: var(--green); background: rgba(34, 197, 94, 0.12); }
+    .ch-num {
+      font-weight: 800;
+      font-size: 0.8rem;
+      color: var(--cyan);
+      background: rgba(0, 216, 255, 0.14);
+      padding: 3px 7px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .ch-info { min-width: 0; flex: 1; }
+    .ch-name { font-size: 0.9rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-ep { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .footer-link {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .footer-link a { color: var(--cyan); text-decoration: none; }
+
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--surface-2);
+      border: 1px solid var(--cyan);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 99px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      z-index: 50;
+      white-space: nowrap;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="remote">
+    <!-- Status Display -->
+    <div class="screen">
+      <div class="screen-top">
+        <span class="live-pill"><span class="dot" id="dot"></span><span id="state-label">TV OFF</span></span>
+        <span id="vol-label">Vol 100%</span>
+      </div>
+      <div class="screen-ch" id="ch-label">RetroTV Remote</div>
+      <div class="screen-ep" id="ep-label">Tap Power or pick a channel below</div>
+      <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+      <div class="badges">
+        <span class="badge amber hidden" id="sleep-pill"></span>
+      </div>
+    </div>
+
+    <!-- Top Utility Row -->
+    <div class="row-4">
+      <button class="btn btn-power" id="btn-power">⏻<span class="btn-sub">Power</span></button>
+      <button class="btn" id="btn-fs">⛶<span class="btn-sub">Full</span></button>
+      <button class="btn" id="btn-info">ℹ<span class="btn-sub">Info</span></button>
+      <button class="btn" id="btn-guide">📅<span class="btn-sub">Guide</span></button>
+    </div>
+
+    <!-- Main Rocker Cluster -->
+    <div class="rocker-grid">
+      <div class="rocker-col">
+        <button class="btn rocker-big" id="btn-vol-up">🔊<span class="btn-sub">VOL +</span></button>
+        <button class="btn rocker-big" id="btn-vol-down">🔉<span class="btn-sub">VOL −</span></button>
+      </div>
+      <div class="rocker-col">
+        <button class="btn" id="btn-mute">🔇<span class="btn-sub">Mute</span></button>
+        <button class="btn" id="btn-recall">↩<span class="btn-sub">Last Ch</span></button>
+        <button class="btn" id="btn-sleep">🌙<span class="btn-sub">Sleep</span></button>
+      </div>
+      <div class="rocker-col">
+        <button class="btn rocker-big btn-cyan" id="btn-ch-up">▲<span class="btn-sub">CH +</span></button>
+        <button class="btn rocker-big btn-cyan" id="btn-ch-down">▼<span class="btn-sub">CH −</span></button>
+      </div>
+    </div>
+
+    <!-- Tracks Row -->
+    <div class="row-4" style="grid-template-columns: 1fr 1fr;">
+      <button class="btn" id="btn-sub">CC Subtitles</button>
+      <button class="btn" id="btn-audio">🎧 Audio Track</button>
+    </div>
+
+    <!-- Numeric Keypad -->
+    <div class="keypad-card">
+      <div class="digit-bar">
+        <span>DIRECT CHANNEL</span>
+        <span id="digit-display">CH __</span>
+      </div>
+      <div class="numpad" id="numpad">
+        <button class="btn" data-d="1">1</button>
+        <button class="btn" data-d="2">2</button>
+        <button class="btn" data-d="3">3</button>
+        <button class="btn" data-d="4">4</button>
+        <button class="btn" data-d="5">5</button>
+        <button class="btn" data-d="6">6</button>
+        <button class="btn" data-d="7">7</button>
+        <button class="btn" data-d="8">8</button>
+        <button class="btn" data-d="9">9</button>
+        <button class="btn" id="btn-clr">CLR</button>
+        <button class="btn" data-d="0">0</button>
+        <button class="btn btn-cyan" id="btn-go">TUNE</button>
+      </div>
+    </div>
+
+    <!-- Quick Channel List -->
+    <div class="channels-card">
+      <h3>Channels</h3>
+      <div class="ch-list" id="ch-list"></div>
+    </div>
+
+    <div class="footer-link">
+      <a href="/">← Open Full RetroTV Manager &amp; Guide</a>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script>
+    let running = false;
+    let currentChId = null;
+    let digits = "";
+    let digitTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => t.classList.add("hidden"), 2500);
+    }
+
+    async function post(url, body = {}) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Command failed");
+      return data;
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/api/player/status");
+        const st = await res.json();
+        running = !!st.running;
+        currentChId = st.channel_id || null;
+
+        $("dot").classList.toggle("live", running);
+        $("state-label").textContent = running ? "ON AIR" : "TV OFF";
+        $("btn-power").classList.toggle("on", running);
+        $("vol-label").textContent = st.mute ? "Muted" : `Vol ${Math.round(st.volume ?? 100)}%`;
+
+        if (running && st.channel_name && st.now_playing) {
+          const num = String(st.channel_number).padStart(2, "0");
+          $("ch-label").textContent = `CH ${num} • ${st.channel_name}`;
+          $("ep-label").textContent = st.now_playing.title;
+          const pct = Math.min(100, Math.round((st.now_playing.offset / st.now_playing.duration) * 100));
+          $("prog-fill").style.width = `${pct}%`;
+        } else {
+          $("ch-label").textContent = running ? "TV On (Idle)" : "TV Off";
+          $("ep-label").textContent = "Tap Power or pick a channel below";
+          $("prog-fill").style.width = "0%";
+        }
+
+        const sp = st.sleep_timer;
+        if (sp && sp.active) {
+          $("sleep-pill").textContent = `🌙 Sleep: ${sp.label}`;
+          $("sleep-pill").classList.remove("hidden");
+        } else {
+          $("sleep-pill").classList.add("hidden");
+        }
+      } catch {}
+    }
+
+    async function refreshChannels() {
+      try {
+        const res = await fetch("/api/channels");
+        const data = await res.json();
+        const list = $("ch-list");
+        list.innerHTML = "";
+        (data.channels || []).forEach((ch) => {
+          const row = document.createElement("div");
+          row.className = `ch-row ${ch.id === currentChId ? "active" : ""}`;
+          const num = String(ch.number).padStart(2, "0");
+          const ep = ch.has_media && ch.now_playing ? ch.now_playing.title : "No Signal";
+          row.innerHTML = `
+            <span class="ch-num">CH ${num}</span>
+            <div class="ch-info">
+              <div class="ch-name"></div>
+              <div class="ch-ep"></div>
+            </div>
+          `;
+          row.querySelector(".ch-name").textContent = ch.name;
+          row.querySelector(".ch-ep").textContent = ep;
+          row.addEventListener("click", async () => {
+            try {
+              await post("/api/player/tune", { channel_id: ch.id });
+              toast(`Tuned to CH ${num} ${ch.name}`);
+              await refreshStatus();
+              await refreshChannels();
+            } catch (e) { toast(e.message); }
+          });
+          list.appendChild(row);
+        });
+      } catch {}
+    }
+
+    function updateDigits() {
+      $("digit-display").textContent = digits ? `CH ${digits}_` : "CH __";
+    }
+
+    async function tuneDigits() {
+      clearTimeout(digitTimer);
+      const n = parseInt(digits, 10);
+      digits = "";
+      updateDigits();
+      if (!n) return;
+      try {
+        await post("/api/player/tune", { number: n });
+        toast(`Tuned to CH ${String(n).padStart(2, "0")}`);
+        await refreshStatus();
+        await refreshChannels();
+      } catch (e) { toast(e.message); }
+    }
+
+    document.querySelectorAll("[data-d]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (digits.length >= 3) digits = "";
+        digits += btn.getAttribute("data-d");
+        updateDigits();
+        clearTimeout(digitTimer);
+        digitTimer = setTimeout(tuneDigits, 1400);
+      });
+    });
+
+    $("btn-clr").addEventListener("click", () => {
+      clearTimeout(digitTimer);
+      digits = "";
+      updateDigits();
+    });
+    $("btn-go").addEventListener("click", tuneDigits);
+
+    $("btn-power").addEventListener("click", async () => {
+      try {
+        await post(running ? "/api/player/stop" : "/api/player/start");
+        await refreshStatus();
+        await refreshChannels();
+      } catch (e) { toast(e.message); }
+    });
+    $("btn-fs").addEventListener("click", () => post("/api/player/fullscreen").catch((e) => toast(e.message)));
+    $("btn-info").addEventListener("click", () => post("/api/player/osd").catch((e) => toast(e.message)));
+    $("btn-guide").addEventListener("click", () => post("/api/player/guide-osd").then(() => toast("Guide shown on TV")).catch((e) => toast(e.message)));
+    $("btn-ch-up").addEventListener("click", () => post("/api/player/next").then(() => { refreshStatus(); refreshChannels(); }).catch((e) => toast(e.message)));
+    $("btn-ch-down").addEventListener("click", () => post("/api/player/prev").then(() => { refreshStatus(); refreshChannels(); }).catch((e) => toast(e.message)));
+    $("btn-recall").addEventListener("click", () => post("/api/player/recall").then(() => { refreshStatus(); refreshChannels(); }).catch((e) => toast(e.message)));
+    $("btn-vol-up").addEventListener("click", () => post("/api/player/volume", { action: "up" }).then(refreshStatus).catch((e) => toast(e.message)));
+    $("btn-vol-down").addEventListener("click", () => post("/api/player/volume", { action: "down" }).then(refreshStatus).catch((e) => toast(e.message)));
+    $("btn-mute").addEventListener("click", () => post("/api/player/volume", { action: "mute" }).then(refreshStatus).catch((e) => toast(e.message)));
+    $("btn-sub").addEventListener("click", () => post("/api/player/subtitles").then((r) => toast(r.label || "Subtitles toggled")).catch((e) => toast(e.message)));
+    $("btn-audio").addEventListener("click", () => post("/api/player/audio").then((r) => toast(r.label || "Audio toggled")).catch((e) => toast(e.message)));
+    $("btn-sleep").addEventListener("click", () => post("/api/player/sleep/cycle").then((r) => { toast(`🌙 Sleep: ${r.sleep_timer?.label || "Off"}`); refreshStatus(); }).catch((e) => toast(e.message)));
+
+    refreshStatus().then(refreshChannels);
+    setInterval(() => { refreshStatus(); refreshChannels(); }, 10000);
+  </script>
+</body>
+</html>
